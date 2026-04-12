@@ -33,6 +33,8 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
 
     private struct Foldouts
     {
+        public bool forkOptions;
+
         public bool cards;
         public bool cardsCoat;
         public bool cardsTextures;
@@ -99,6 +101,8 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
 
         public Foldouts(bool dummy)
         {
+            forkOptions = true;
+
             cards = true;
             cardsCoat = true;
             cardsTextures = true;
@@ -426,8 +430,26 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
         public MaterialProperty fallbackTexture;
         public MaterialProperty fallbackDetailTexture;
 
+        // Fork options
+        public MaterialProperty lightVolumes;
+        public MaterialProperty colorAdjust;
+        public MaterialProperty colorAdjustHue;
+        public MaterialProperty colorAdjustSaturation;
+        public MaterialProperty colorAdjustValue;
+        public MaterialProperty purpzieGryphonAudiolink;
+        public MaterialProperty purpzieGryphonAudiolinkTexture;
+
         public FeathersAndFurMaterialProperties(MaterialProperty[] props)
         {
+            // Fork options
+            lightVolumes = FindProperty("_LIGHT_VOLUMES", props);
+            colorAdjust = FindProperty("_COLOR_ADJUST", props);
+            colorAdjustHue = FindProperty("_ColorAdjustHue", props);
+            colorAdjustSaturation = FindProperty("_ColorAdjustSaturation", props);
+            colorAdjustValue = FindProperty("_ColorAdjustValue", props);
+            purpzieGryphonAudiolink = FindProperty("_PURPZIE_GRYPHON_AUDIOLINK", props);
+            purpzieGryphonAudiolinkTexture = FindProperty("_PurpzieGryphonAudiolinkTexture", props);
+
             //Fur Cards
 
             coatParametersTexture = FindProperty("_CoatParametersTexture", props);
@@ -598,7 +620,7 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
             clothingMaskPackedUvWrapEnabled = FindProperty("_ClothingMaskPackedUvWrapEnabled", props);
 
             clothingMaskPackedModes = new MaterialProperty[32];
-            for(int index = 0; index < 32; index++)
+            for (int index = 0; index < 32; index++)
             {
                 clothingMaskPackedModes[index] = FindProperty("_ClothingMaskPacked" + index + "BitMode", props);
             }
@@ -771,6 +793,30 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
                 }
             }
         }
+
+        if (FeathersAndFurToolUtilities.StartFoldout(ref sFoldouts.forkOptions, "Fork Options"))
+        {
+            materialEditor.ShaderProperty(properties.lightVolumes, "Light Volumes");
+            materialEditor.ShaderProperty(properties.colorAdjust, "Color Adjust");
+            if (properties.colorAdjust.floatValue > 0)
+            {
+                EditorGUI.indentLevel += 1;
+                materialEditor.ShaderProperty(properties.colorAdjustHue, "Hue");
+                materialEditor.ShaderProperty(properties.colorAdjustSaturation, "Saturation");
+                materialEditor.ShaderProperty(properties.colorAdjustValue, "Value");
+                EditorGUI.indentLevel -= 1;
+            }
+            materialEditor.ShaderProperty(properties.purpzieGryphonAudiolink, "Gryphon Audiolink");
+            if (properties.purpzieGryphonAudiolink.floatValue > 0)
+            {
+                EditorGUI.indentLevel += 1;
+                materialEditor.ShaderProperty(properties.purpzieGryphonAudiolinkTexture, "Glowsticks Bake");
+                EditorGUI.indentLevel -= 1;
+            }
+            FeathersAndFurToolUtilities.EndFoldout();
+        }
+
+        EditorGUILayout.Space();
 
         //Fur Card Properties ----------------------------------------------------------------------
 
@@ -1842,7 +1888,7 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
             {
                 materialEditor.ShaderProperty(properties.fallbackTexture, "Fallback Feathers");
                 materialEditor.ShaderProperty(properties.fallbackDetailTexture, "Fallback Base Coat");
-                
+
                 FeathersAndFurToolUtilities.EndFoldout();
             }
 
@@ -2010,7 +2056,7 @@ internal class FeathersAndFurShaderBakedGUI : ShaderGUI
             rect.x -= rect.width / 2.0f;
 
             //for some inexplicable reason, using a label causes us to switch to editing a different property
-            //when this if statement changes while dragging a slider 
+            //when this if statement changes while dragging a slider
             //so just add a button that does nothing and looks like a label
             GUI.Button(rect, "Coat and Undercoat Properties Do Not Match", EditorStyles.label);
         }

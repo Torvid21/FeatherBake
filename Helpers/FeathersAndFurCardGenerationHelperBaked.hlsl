@@ -383,11 +383,11 @@ bool ShouldDiscardCard(uint cardIndex, float cardMask, float cardSpacing, float 
 
     //when the ideal card count is not a round number, give the last card a chance of being discarded based on the fractional part
     float discardChance = (cardIndex + 1) - idealCardCount;
-    if (RandomNormalized(triangeHash) < discardChance)
+    if (RandomNormalized(triangeHash) < (discardChance))
     {
         return true;
     }
-
+    
     [branch]
     if (_CoatCutoutEnabled)
     {
@@ -485,14 +485,17 @@ bool GetCardGenerationInfo(CardGenerationGeometryInput input, out CardGeneration
     float2 cardSize = GetCardShape(cardParameters.x) * cardSpacing;
 
     //apply LODing
-
+    
+    // Lodding can change the size??
     float2 cardLodSize = CullCardsAndAdjustSizeForLod(input.cardIndex, input.worldPosition, cardSize, cardSpacing, input.sourceTriangleArea, input.skinnedMeshScale, false);
 
-    if (any(cardLodSize <= 0.0))
-    {
-        return false; //cards that are culled by LODing have their size set to a negative value
-    }
-
+    //if (any(cardLodSize <= 0.0))
+    //{
+    //    return false; //cards that are culled by LODing have their size set to a negative value
+    //}
+    
+    cardLodSize = cardSize;
+    
     float cardMask = min(cardParameters.w, GetClothingMask(input.uv).x);
 
     //check if this card should be discarded
@@ -850,5 +853,5 @@ void CardGenerationDomainShader(OutputPatch<CardGenerationTessellationControlPoi
     // Note(Torvid): passing along barycentric coordinates
     output.patchBary = domainLocation;
     output.triVID = uint3(controlPoints[0].vertexID, controlPoints[1].vertexID, controlPoints[2].vertexID);
-
+    
 }

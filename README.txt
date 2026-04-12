@@ -15,6 +15,4 @@ FBX Export:
 
 Not all features of the original shader work in the baked version, but important ones like clothing masks, color, etc should.
 
-If you encounter bugs with the tool, or something not working right after bake, feel free to poke @Torvid on telegram ^^. I can't guarantee 100% availability, but making the tool less buggy would be nice.
-
-Check https://torvid.net/featherbake/ for the latest version.
+Check https://torvid.net/featherbake/ for the latest version and more info.

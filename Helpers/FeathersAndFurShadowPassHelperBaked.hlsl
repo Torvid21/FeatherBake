@@ -199,7 +199,7 @@ ShadowPixelInput ShadowVertexShader(BaseVertexInput input)
     if (output.isCard)
     {
         float2 clothingMask = GetClothingMask(input.uv1);
-        if(clothingMask.x < 0.5)
+        if(clothingMask.x < 0.01)
             output.pos = 1.0f / 0.0f; // YEET
     }
     return output;

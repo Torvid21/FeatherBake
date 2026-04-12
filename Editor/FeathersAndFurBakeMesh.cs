@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEditor.PackageManager;
 using UnityEditor.PackageManager.Requests;
+using System.Runtime.CompilerServices;
 
 // Overview
 // I extract the feathers by running a modified version of the 'cards' pass that writes its output to a set of Render-textures.
@@ -18,6 +19,7 @@ public class ExportFBXWindow : EditorWindow
     AddRequest addRequest;
     public GameObject ExportFBXObject;
     private SerializedObject serializedObject;
+
     [MenuItem("Tools/Torvid/Export FBX", false, 10000)]
     public static void OpenWindow()
     {
@@ -87,9 +89,26 @@ public class ExportFBXWindow : EditorWindow
 public class FeathersAndFurBakeMesh : EditorWindow
 {
     private SerializedObject serializedObject;
-    //public bool separateCardsMaterial = false;
-    //public bool JustCards = false;
     public SkinnedMeshRenderer skinnedMeshRenderer;
+
+    public bool SeparateCardMaterials = false;
+    public bool JustCards = false;
+    public bool CopyMeshUVsExactly = false;
+    public bool PutBaseUVsInUV1 = true;
+    public bool VerboseLogging = false;
+
+    string feathersShaderNameBaked = "torvid/Feathers and Fur Baked";
+    string feathersShaderName = "normalizedcrow/Feathers and Fur";
+
+    public Mesh mesh;
+    public Mesh meshBaked;
+    string meshPath;
+    string meshPathBaked;
+    List<Material> foundMaterials = new List<Material>();
+    List<Material> foundMaterialsBaked = new List<Material>();
+    List<int> foundMaterialIndxes = new List<int>();
+    List<string> foundMaterialPaths = new List<string>();
+    List<string> foundMaterialPathsBaked = new List<string>();
 
     [MenuItem("Tools/Torvid/FeathersAndFur Bake Mesh", false, 10000)]
     public static void OpenWindow()
@@ -105,9 +124,6 @@ public class FeathersAndFurBakeMesh : EditorWindow
         serializedObject = new SerializedObject(this);
     }
 
-    string feathersShaderNameBaked = "torvid/Feathers and Fur Baked";
-    string feathersShaderName = "normalizedcrow/Feathers and Fur";
-
     bool ClickableInfoBox(string text, MessageType messageType)
     {
         Rect rect = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight * 2f);
@@ -117,7 +133,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
         bool pressed = hovered &&
                        (Event.current.type == EventType.MouseDown ||
                         Event.current.type == EventType.MouseDrag) &&
-                       Event.current.button == 0;
+                        Event.current.button == 0;
 
         Repaint();
 
@@ -164,60 +180,82 @@ public class FeathersAndFurBakeMesh : EditorWindow
         return filepath + "\\" + filename + extension;
     }
 
-    public Mesh mesh;
-    public Mesh meshBaked;
-    string meshPath;
-    string meshPathBaked;
-    List<Material> foundMaterials = new List<Material>();
-    List<Material> foundMaterialsBaked = new List<Material>();
-    List<int> foundMaterialIndxes = new List<int>();
-    List<string> foundMaterialPaths = new List<string>();
-    List<string> foundMaterialPathsBaked = new List<string>();
-
     void AssignBaked()
     {
-        if (skinnedMeshRenderer)
+        if (!skinnedMeshRenderer)
+            return;
+
+        Undo.RecordObject(skinnedMeshRenderer, "Assign Baked");
+
+        skinnedMeshRenderer.sharedMesh = meshBaked;
+        Material[] mats = skinnedMeshRenderer.sharedMaterials;
+        for (int i = 0; i < foundMaterialIndxes.Count; i++)
         {
-            skinnedMeshRenderer.sharedMesh = meshBaked;
-            for (int i = 0; i < foundMaterialIndxes.Count; i++)
-            {
-                int idx = foundMaterialIndxes[i];
-                Material[] mats = skinnedMeshRenderer.sharedMaterials;
-                mats[idx] = foundMaterialsBaked[i];
-                skinnedMeshRenderer.sharedMaterials = mats;
-            }
+            int idx = foundMaterialIndxes[i];
+            mats[idx] = foundMaterialsBaked[i];
         }
+        skinnedMeshRenderer.sharedMaterials = mats;
+
+        PrefabUtility.RecordPrefabInstancePropertyModifications(skinnedMeshRenderer);
+        EditorUtility.SetDirty(skinnedMeshRenderer);
     }
+
+
     void AssignNonBaked()
     {
-        if (skinnedMeshRenderer)
+        if (!skinnedMeshRenderer)
+            return;
+
+        Undo.RecordObject(skinnedMeshRenderer, "Assign Non Baked");
+
+        skinnedMeshRenderer.sharedMesh = mesh;
+        Material[] mats = skinnedMeshRenderer.sharedMaterials;
+        for (int i = 0; i < foundMaterialIndxes.Count; i++)
         {
-            skinnedMeshRenderer.sharedMesh = mesh;
-            for (int i = 0; i < foundMaterialIndxes.Count; i++)
-            {
-                int idx = foundMaterialIndxes[i];
-                Material[] mats = skinnedMeshRenderer.sharedMaterials;
-                mats[idx] = foundMaterials[i];
-                skinnedMeshRenderer.sharedMaterials = mats;
-            }
+            int idx = foundMaterialIndxes[i];
+            mats[idx] = foundMaterials[i];
         }
+        skinnedMeshRenderer.sharedMaterials = mats;
+
+        PrefabUtility.RecordPrefabInstancePropertyModifications(skinnedMeshRenderer);
+        EditorUtility.SetDirty(skinnedMeshRenderer);
     }
+
+    [HideInCallstack]
+    void DebugLog(string message,
+    [CallerLineNumber] int lineNumber = 0)
+    {
+        if (!VerboseLogging)
+            return;
+    
+        Debug.Log(lineNumber + ", " + message);
+    }
+
     // Sorry about the mess here in OnGUI. I am not strong with UI programming >.<
     private void OnGUI()
     {
         EditorGUILayout.LabelField("Bake Cards", EditorStyles.boldLabel);
         serializedObject.Update();
-        EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(skinnedMeshRenderer)), new GUIContent("Target Mesh", "The new mesh will be placed next to the one you assign here."));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(skinnedMeshRenderer)), new GUIContent("Target", "The new mesh will be placed next to the one you assign here."));
         //EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(mesh)));
         //EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(meshBaked)));
         //EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(cardMaterials)));
         //EditorGUILayout.PropertyField(serializedObject.FindProperty(nameof(cardMaterialsBaked)));
         serializedObject.ApplyModifiedProperties();
 
+        JustCards = EditorGUILayout.Toggle(new GUIContent("Just Feathers", "Generate just the feather geometry, useful for FBX export."), JustCards);
+        GUI.enabled = !JustCards;
+        SeparateCardMaterials = EditorGUILayout.Toggle(new GUIContent("Separate Materials", "Separates the cards out to a separate material that you need to assign manually."), SeparateCardMaterials);
+        GUI.enabled = !CopyMeshUVsExactly;
+        PutBaseUVsInUV1 = EditorGUILayout.Toggle(new GUIContent("Put 'Base Coat' in UV1.", "This makes it so the per-feather UVs goe in UV0 and the 'underlying' base coat UVs goes in UV1."), PutBaseUVsInUV1);
+        GUI.enabled = true;
+        CopyMeshUVsExactly = EditorGUILayout.Toggle(new GUIContent("Copy UVs Directly.", "This option makes the tool copy the mesh UVs 1:1, then add the feather UVs at the end."), CopyMeshUVsExactly);
+        VerboseLogging = EditorGUILayout.Toggle(new GUIContent("Verbose Logging.", "This option makes the tool flood the console with debug prints. Useful for finding where/why it broke."), VerboseLogging);
+
         bool MeshRendererNotAssigned = skinnedMeshRenderer == null;
         bool NoFeatherMaterials = true;
         bool RendererHasNoMesh = true;
-        bool MeshIsInsideFBXError = true;
+        //bool MeshIsInsideFBXError = true;
         foundMaterials = new List<Material>();
         foundMaterialsBaked = new List<Material>();
         foundMaterialIndxes = new List<int>();
@@ -235,20 +273,17 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 string extension = Path.GetExtension(path);
                 if (extension != ".asset" && extension != ".mesh" && extension != ".mat")
                 {
-                    MeshIsInsideFBXError = true;
-                    //var color = GUI.color;
-                    //GUI.color = Color.red;
                     EditorGUILayout.HelpBox("Mesh is inside an fbx file. It needs to be duplicated outside for the tool to work reliably.", MessageType.Error);
-                    //GUI.color = color;
                     if (GUILayout.Button("Duplicate Mesh and swap mesh"))
                     {
                         Mesh newMesh = Instantiate(mesh);
                         string newPath = filepath + "\\" + mesh.name + ".mesh";
+                        if (newPath.StartsWith("Library"))
+                            newPath = "Assets" + newPath.Split("Library")[1];
                         AssetDatabase.CreateAsset(newMesh, newPath);
                         skinnedMeshRenderer.sharedMesh = newMesh;
                         EditorGUIUtility.PingObject(newMesh);
                     }
-
                     return;
                 }
 
@@ -293,33 +328,34 @@ public class FeathersAndFurBakeMesh : EditorWindow
                             foundMaterialsBaked.Add(null);
                     }
                 }
-                //cardMaterials = foundMaterials.ToArray();
-                //cardMaterialsBaked = foundMaterialsBaked.ToArray();
-                //cardMaterialIndexes = foundMaterialIndxes.ToArray();
             }
         }
         NoFeatherMaterials = foundMaterials.Count == 0;
 
-        //GUILayout.Label("Found Meshes: ", EditorStyles.boldLabel);
-        //GUILayout.Label(mesh?.name);
-        //GUILayout.Label(meshBaked?.name);
-        //
-        //GUILayout.Label("Found Materials: ", EditorStyles.boldLabel);
-        //for (int i = 0; i < foundMaterials.Count; i++)
-        //{
-        //    GUILayout.Label(foundMaterials[i]?.name);
-        //    GUILayout.Label(foundMaterialsBaked[i]?.name);
-        //}
-        //public Mesh mesh;
-        //public Mesh meshBaked;
+        bool isSkinned = false;
+        if (skinnedMeshRenderer && skinnedMeshRenderer.sharedMesh)
+        {
+            isSkinned = skinnedMeshRenderer.sharedMesh.bindposeCount != 0;
+        }
 
-        bool hasError = MeshRendererNotAssigned || NoFeatherMaterials || RendererHasNoMesh || meshBaked != null || !foundMaterialsBaked.Contains(null);
+        bool hasError = !isSkinned || MeshRendererNotAssigned || NoFeatherMaterials || RendererHasNoMesh || meshBaked != null || !foundMaterialsBaked.Contains(null);
         GUI.enabled = !hasError;
         if (GUILayout.Button("Bake Cards"))
         {
             EditorUtility.ClearProgressBar();
-            Bake(skinnedMeshRenderer);
-            EditorUtility.ClearProgressBar();
+            try
+            {
+                Bake(skinnedMeshRenderer);
+            }
+            catch
+            {
+                EditorUtility.DisplayDialog( "Error", "Something went wrong with the feather bake! Check the console for details.", "OK");
+                throw;
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
         }
         GUI.enabled = true;
 
@@ -343,7 +379,6 @@ public class FeathersAndFurBakeMesh : EditorWindow
                     bakedCount++;
             }
         }
-
 
         // check if all baked/nonbaked things exist
         bool bHasEverythingBaked = true;
@@ -383,33 +418,55 @@ public class FeathersAndFurBakeMesh : EditorWindow
         {
             EditorGUILayout.HelpBox("Assign your creature's mesh renderer.", MessageType.Error);
         }
-        if (RendererHasNoMesh)
+        else
         {
-            EditorGUILayout.HelpBox("Your creature's renderer has no mesh.", MessageType.Error);
-        }
-        if (NoFeatherMaterials)
-        {
-            EditorGUILayout.HelpBox("Your creature doesn't have any feathers or fur. Make sure it uses " + feathersShaderName + ".", MessageType.Error);
-        }
-
-
-        if (mesh && !meshBaked)
-        {
-            if (ClickableInfoBox($"Mesh is not baked.", MessageType.Warning))
+            if (RendererHasNoMesh)
             {
-                EditorGUIUtility.PingObject(mesh);
+                EditorGUILayout.HelpBox("Your creature's renderer has no mesh.", MessageType.Error);
             }
-        }
-        for (int i = 0; i < foundMaterialIndxes.Count; i++)
-        {
-            if (foundMaterials[i] && !foundMaterialsBaked[i])
+            else
             {
-                if (ClickableInfoBox($"Material {foundMaterials[i]?.name} is not baked.", MessageType.Warning))
+                if (NoFeatherMaterials)
                 {
-                    EditorGUIUtility.PingObject(foundMaterials[i]);
+                    EditorGUILayout.HelpBox("Your creature doesn't have any feathers or fur. Make sure it uses " + feathersShaderName + ".", MessageType.Error);
+                }
+                if (!isSkinned)
+                {
+                    EditorGUILayout.HelpBox("Your creature's mesh is not skinned.", MessageType.Error);
                 }
             }
         }
+
+        if (CopyMeshUVsExactly)
+        {
+            EditorGUILayout.HelpBox("All UVs from the underlying mesh will be copied to the feathers 1:1. If there is room, the father UVs will also be inserted.", MessageType.Warning);
+        }
+        else
+        {
+            if (!PutBaseUVsInUV1)
+            {
+                EditorGUILayout.HelpBox("Not putting Base Coat UVs in UV1 will break fallback shader. You may look broken to players who don't have your custom shader shown.", MessageType.Warning);
+            }
+        }
+
+
+        //if (mesh && !meshBaked)
+        //{
+        //    if (ClickableInfoBox($"Mesh is not baked.", MessageType.Warning))
+        //    {
+        //        EditorGUIUtility.PingObject(mesh);
+        //    }
+        //}
+        //for (int i = 0; i < foundMaterialIndxes.Count; i++)
+        //{
+        //    if (foundMaterials[i] && !foundMaterialsBaked[i])
+        //    {
+        //        if (ClickableInfoBox($"Material {foundMaterials[i]?.name} is not baked.", MessageType.Warning))
+        //        {
+        //            EditorGUIUtility.PingObject(foundMaterials[i]);
+        //        }
+        //    }
+        //}
 
         if (!NoFeatherMaterials)
         {
@@ -419,7 +476,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 Selection.objects = foundMaterials.ToArray();
             }
         }
-        EditorGUILayout.HelpBox("If the feathers are the wrong size after baking, try re-opening the scene and baking again.", MessageType.Info);
+        //EditorGUILayout.HelpBox("If the feathers are the wrong size after baking, re-open the scene and bake again.", MessageType.Info);
 
         bool bakedThingFound = false;
         string extraWarning = "";
@@ -471,11 +528,13 @@ public class FeathersAndFurBakeMesh : EditorWindow
         }
 
 
-        EditorGUI.LabelField(new Rect(new Vector2(2, position.height - 60), new Vector2(100, 100)), "Version 4", EditorStyles.boldLabel);
+        EditorGUI.LabelField(new Rect(new Vector2(2, position.height - 60), new Vector2(100, 100)), "Version 6", EditorStyles.boldLabel);
     }
 
     RenderTexture[] DrawMesh(Mesh mesh, Material mat, int materialIndex, out int quadCount)
     {
+        DebugLog("DrawMesh");
+        DebugLog("DrawMesh - Creating rendertextures");
         int sizeX = 1024;
         int sizeY = 1024;
         RenderTexture target0 = new RenderTexture(sizeX, sizeY, 0, RenderTextureFormat.ARGBFloat, 0);
@@ -492,6 +551,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
         target5.Create();
         RenderTexture last = RenderTexture.active;
 
+        DebugLog("DrawMesh - Creating depth texture");
         var depth = new RenderTexture(sizeX, sizeY, 24, RenderTextureFormat.Depth);
         depth.Create();
 
@@ -505,6 +565,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
             target5.colorBuffer
         };
 
+        DebugLog("DrawMesh - Set Target");
         Graphics.SetRenderTarget(mrt, depth.depthBuffer);
 
         GL.Viewport(new Rect(0, 0, sizeX, sizeY));
@@ -517,10 +578,15 @@ public class FeathersAndFurBakeMesh : EditorWindow
 
         copy.SetBuffer("_GsCounter", counter);
         int pass = copy.FindPass("BakeFeathers");
+
+        // Force it to compile
+        ShaderUtil.CompilePass(mat, pass, true);
+
         copy.SetPass(pass);
 
         Graphics.SetRandomWriteTarget(7, counter);
 
+        DebugLog("DrawMesh - Draw");
         Graphics.DrawMeshNow(mesh, Matrix4x4.identity, materialIndex);
 
         Graphics.ClearRandomWriteTargets();
@@ -540,6 +606,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
 
     Vector4[] ReadTexture(RenderTexture target, int vertexCount)
     {
+        DebugLog("ReadTexture");
         var tex = new Texture2D(target.width, target.height, TextureFormat.RGBAFloat, false, true);
 
         var last = RenderTexture.active;
@@ -594,8 +661,9 @@ public class FeathersAndFurBakeMesh : EditorWindow
         EditorUtility.DisplayProgressBar("Baking Cards", funnyText, progress);
     }
 
-    public static Texture2D CopyToReadableTexture(Texture source)
+    Texture2D CopyToReadableTexture(Texture source)
     {
+        DebugLog("CopyToReadableTexture");
         int width = source.width;
         int height = source.height;
 
@@ -626,84 +694,94 @@ public class FeathersAndFurBakeMesh : EditorWindow
         }
     }
 
-    public static Color32[] GetPixels32Any(Texture source)
+    Color32[] GetPixels32Any(Texture source)
     {
         Texture2D readable = CopyToReadableTexture(source);
         return readable.GetPixels32();
     }
 
-    public void Bake(SkinnedMeshRenderer skinnedMeshRenderer)
+    void Bake(SkinnedMeshRenderer skinnedMeshRenderer)
     {
+        DebugLog("Bake");
         SetProgress(0);
         timeStart = System.DateTime.UtcNow.Second;
 
         Mesh mesh = skinnedMeshRenderer.sharedMesh;
 
+        DebugLog("Create new mesh");
         Mesh newMesh = Instantiate(mesh);
         newMesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
 
         int vertexCount = mesh.vertexCount;
 
+        DebugLog("Extract mesh data");
         // original mesh vertexes
         List<Vector3> oldVertexes = new List<Vector3>();
         List<Vector4> oldTangents = new List<Vector4>();
-        List<Vector2> oldUv0 = new List<Vector2>();
-        List<Vector2> oldUv1 = new List<Vector2>();
-        List<Vector2> oldUv2 = new List<Vector2>();
-        List<Vector2> oldUv3 = new List<Vector2>();
-        List<Vector2> oldUv4 = new List<Vector2>();
-        List<Vector2> oldUv5 = new List<Vector2>();
-        List<Vector2> oldUv6 = new List<Vector2>();
-        List<Vector2> oldUv7 = new List<Vector2>();
+        List<Vector2> oldUvs0 = new List<Vector2>();
+        List<Vector2> oldUvs1 = new List<Vector2>();
+        List<Vector2> oldUvs2 = new List<Vector2>();
+        List<Vector2> oldUvs3 = new List<Vector2>();
+        List<Vector2> oldUvs4 = new List<Vector2>();
+        List<Vector2> oldUvs5 = new List<Vector2>();
+        List<Vector2> oldUvs6 = new List<Vector2>();
+        List<Vector2> oldUvs7 = new List<Vector2>();
+
+        List<Vector2>[] oldUv = new List<Vector2>[] {
+                        oldUvs0, oldUvs1, oldUvs2, oldUvs3,
+                        oldUvs4, oldUvs5, oldUvs6, oldUvs7,
+                    };
+
         List<Vector3> oldNormal = new List<Vector3>();
         List<Color32> oldColor = new List<Color32>();
         List<BoneWeight> oldWeights = new List<BoneWeight>();
         mesh.GetVertices(oldVertexes);
         mesh.GetTangents(oldTangents);
-        mesh.GetUVs(0, oldUv0);
-        mesh.GetUVs(1, oldUv1);
-        mesh.GetUVs(2, oldUv2);
-        mesh.GetUVs(3, oldUv3);
-        mesh.GetUVs(4, oldUv4);
-        mesh.GetUVs(5, oldUv5);
-        mesh.GetUVs(6, oldUv6);
-        mesh.GetUVs(7, oldUv7);
+        mesh.GetUVs(0, oldUv[0]);
+        mesh.GetUVs(1, oldUv[1]);
+        mesh.GetUVs(2, oldUv[2]);
+        mesh.GetUVs(3, oldUv[3]);
+        mesh.GetUVs(4, oldUv[4]);
+        mesh.GetUVs(5, oldUv[5]);
+        mesh.GetUVs(6, oldUv[6]);
+        mesh.GetUVs(7, oldUv[7]);
         mesh.GetNormals(oldNormal);
         mesh.GetColors(oldColor);
         mesh.GetBoneWeights(oldWeights);
         // force uv0, uv1 and uv2 to be filled out, since that's where we will be putting the feather metadata
-        if (oldUv0.Count == 0)
+        if (oldUv[0].Count == 0)
         {
             for (int i = 0; i < oldVertexes.Count; i++)
             {
-                oldUv0.Add(Vector2.zero);
+                oldUv[0].Add(Vector2.zero);
             }
         }
-        if (oldUv1.Count == 0)
+        if (oldUv[1].Count == 0)
         {
             for (int i = 0; i < oldVertexes.Count; i++)
             {
-                oldUv1.Add(Vector2.zero);
+                oldUv[1].Add(Vector2.zero);
             }
         }
-        if (oldUv2.Count == 0)
+        if (oldUv[2].Count == 0)
         {
             for (int i = 0; i < oldVertexes.Count; i++)
             {
-                oldUv2.Add(Vector2.zero);
+                oldUv[2].Add(Vector2.zero);
             }
         }
-        if (oldUv3.Count == 0)
+        if (oldUv[3].Count == 0)
         {
             for (int i = 0; i < oldVertexes.Count; i++)
             {
-                oldUv3.Add(Vector2.zero);
+                oldUv[3].Add(Vector2.zero);
             }
         }
 
+        DebugLog("Get original triangles");
         // body
         int subMeshCount = mesh.subMeshCount;
-        List<int>[] oldTriangles = new List<int>[subMeshCount];// + cardMaterials.Length
+        List<int>[] oldTriangles = new List<int>[subMeshCount + (SeparateCardMaterials ? foundMaterials.Count : 0)];
         for (int i = 0; i < subMeshCount; i++)
         {
             oldTriangles[i] = new List<int>();
@@ -713,6 +791,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
         // Smash UV0 to a single point that's opaque, this is important for the fallback Standard shader since it uses the detail texture as the main texture.
         for (int q = 0; q < foundMaterials.Count; q++)
         {
+            DebugLog(foundMaterials[q] + " Making sure the texture is loaded");
             // Make sure all the textures are loaded. Otherwise the feathers may show up all broken and strange
             foreach (string propertyName in foundMaterials[q].GetTexturePropertyNames())
             {
@@ -727,6 +806,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 AssetDatabase.LoadAssetAtPath<Material>(path);
             }
 
+            DebugLog(foundMaterials[q] + " Searching for brightest spot in the feather texture to place the UVs at for fallback");
             float mainUVPosX = 0.125f;
             float mainUVPosY = 0.75f;
             Texture2D cardsTexture = foundMaterials[q].GetTexture("_CardCutoutTexture") as Texture2D;
@@ -736,10 +816,10 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 Color32[] colors = GetPixels32Any(cardsTexture);
                 byte brightest = 0;
                 int brightestIdx = 0;
-                int testCount = 1024 * 1024;
+                int testCount = 1024*1024;
                 for (int i = 0; i < testCount; i++)
                 {
-                    int idx = Random.Range(0, testCount);
+                    int idx = Random.Range(0, colors.Length-1);
                     if (colors[idx].a > brightest)
                     {
                         brightest = colors[idx].a;
@@ -752,26 +832,28 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 mainUVPosY = ((float)posY) / cardsTexture.height;
 
                 // Change this texture from "Single Layer" to "Default", so it works as fallback
-                string assetPath = AssetDatabase.GetAssetPath(cardsTexture);
-                if (assetPath != null)
-                {
-                    var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
-                    if (importer != null)
-                    {
-                        if (importer.textureType == TextureImporterType.SingleChannel)
-                        {
-                            Debug.Log("Changing \"" + assetPath + "\" from SingleLayer to Default, this makes it show up correctly in the as fallback material.", cardsTexture);
-                            importer.textureType = TextureImporterType.Default;
-                            importer.SaveAndReimport();
-                        }
-                    }
-                }
+                // Removed this because it would break stuff in poiyomi
+                //string assetPath = AssetDatabase.GetAssetPath(cardsTexture);
+                //if (assetPath != null)
+                //{
+                //    var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+                //    if (importer != null)
+                //    {
+                //        if (importer.textureType == TextureImporterType.SingleChannel)
+                //        {
+                //            Debug.Log("Changing \"" + assetPath + "\" from SingleLayer to Default, this makes it show up correctly in the as fallback material.", cardsTexture);
+                //            importer.textureType = TextureImporterType.Default;
+                //            importer.SaveAndReimport();
+                //        }
+                //    }
+                //}
             }
             else
             {
                 Debug.LogWarning("Failed to find _CardCutoutTexture, this means fallback material may look broken.", foundMaterials[q]);
             }
 
+            DebugLog(foundMaterials[q] + " Swapping UVs");
             List<int> triangles = oldTriangles[foundMaterialIndxes[q]];
             HashSet<int> nonrepeatedTriangles = new HashSet<int>();
             for (int i = 0; i < triangles.Count; i++)
@@ -779,14 +861,24 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 nonrepeatedTriangles.Add(triangles[i]);
             }
 
-            foreach (int idx in nonrepeatedTriangles)
+            if (!CopyMeshUVsExactly)
             {
-                oldUv1[idx] = oldUv0[idx];
-
-                oldUv0[idx] = new Vector2(mainUVPosX, mainUVPosY);
+                foreach (int idx in nonrepeatedTriangles)
+                {
+                    if (PutBaseUVsInUV1)
+                    {
+                        oldUv[1][idx] = oldUv[0][idx];
+                        oldUv[0][idx] = new Vector2(mainUVPosX, mainUVPosY);
+                    }
+                    else
+                    {
+                        oldUv[1][idx] = new Vector2(mainUVPosX, mainUVPosY);
+                    }
+                }
             }
         }
 
+        DebugLog("Extracting blend shape data form orignal mesh");
         int blendShapeCount = mesh.blendShapeCount;
         List<Vector3>[] deltaVertices = new List<Vector3>[blendShapeCount];
         List<Vector3>[] deltaNormals = new List<Vector3>[blendShapeCount];
@@ -808,21 +900,27 @@ public class FeathersAndFurBakeMesh : EditorWindow
             deltaTangents[i] = newDeltaTangents.ToList();
         }
 
+        List<List<int>> cardTrianglesAll = new List<List<int>>();
         for (int q = 0; q < foundMaterials.Count; q++)
         {
+            DebugLog(foundMaterials[q] + "copying mesh data like weight painting to feather cards");
             int cardsQuadCount = 0;
             int materialIndex = foundMaterialIndxes[q];
 
             //Material mat = foundMaterials[q];
             // bool matIsValidNotBaked = foundMaterials[q].shader.name != feathersShaderNameBaked && !mesh.name.EndsWith("_baked");
 
+            DebugLog("un-varianting the material.");
             string bakedPath = "";
             Material mat = new Material(foundMaterials[q]);
             if (mat.isVariant)
                 mat.parent = null;
 
+            foundMaterialsBaked[q] = mat;
+
             mat.shader = Shader.Find(feathersShaderNameBaked); // change the shader to baked
 
+            DebugLog("setting material properties for fallback.");
             // trying to get standard shader fallback working
             mat.SetTexture("_MainTex", mat.GetTexture("_CardCutoutTexture"));
             mat.SetTexture("_DetailAlbedoMap", mat.GetTexture("_UndercoatAlbedoTexture"));
@@ -850,7 +948,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
             mat.SetFloat("_ZWrite", 1);
 
             // VRC toonstandard fallback
-            mat.SetInteger("_DetailUV", 1);
+            mat.SetInt("_DetailUV", 1);
             mat.SetInteger("Culling", 0);
             mat.SetFloat("_DetailMultToggle", 0);
             mat.SetFloat("_ShadowAlbedo", 0);
@@ -868,15 +966,11 @@ public class FeathersAndFurBakeMesh : EditorWindow
 
             bakedPath = GetAssetBakedPath(foundMaterials[q]);
 
+            DebugLog("create new material in project");
             AssetDatabase.CreateAsset(mat, bakedPath);
 
+            DebugLog("execute geometry shader to extract feather data");
             RenderTexture[] test = DrawMesh(mesh, mat, materialIndex, out cardsQuadCount);
-            Vector4[] data0 = ReadTexture(test[0], cardsQuadCount * 4);
-            Vector4[] data1 = ReadTexture(test[1], cardsQuadCount * 4);
-            Vector4[] data2 = ReadTexture(test[2], cardsQuadCount * 4);
-            Vector4[] data3 = ReadTexture(test[3], cardsQuadCount * 4);
-            Vector4[] data4 = ReadTexture(test[4], cardsQuadCount * 4);
-            Vector4[] data5 = ReadTexture(test[5], cardsQuadCount * 4);
 
             if (cardsQuadCount == 0)
             {
@@ -891,25 +985,76 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 continue;
             }
 
+            DebugLog("copy data back to CPU");
+            Vector4[] data0 = ReadTexture(test[0], cardsVertexCount);
+            Vector4[] data1 = ReadTexture(test[1], cardsVertexCount);
+            Vector4[] data2 = ReadTexture(test[2], cardsVertexCount);
+            Vector4[] data3 = ReadTexture(test[3], cardsVertexCount);
+            Vector4[] data4 = ReadTexture(test[4], cardsVertexCount);
+            Vector4[] data5 = ReadTexture(test[5], cardsVertexCount);
+
+            DebugLog("Find first free UV slot");
+            int FirstFreeUVSlot = -1;
+            for (int i = 0; i < 8; i++)
+            {
+                if (oldUv[i].Count == 0)
+                {
+                    FirstFreeUVSlot = i;
+                    break;
+                }
+            }
+
+            if (CopyMeshUVsExactly)
+            {
+                if (FirstFreeUVSlot == -1)
+                {
+                    Debug.LogWarning("No free UV slots to put the feather UVs in.");
+                }
+                else
+                {
+                    Debug.Log("Feathers placed in UV slot: " + FirstFreeUVSlot);
+                    // fill it with 0s so it's filled.
+                    for (int i = 0; i < vertexCount; i++)
+                    {
+                        oldUv[FirstFreeUVSlot].Add(Vector2.zero);
+                    }
+                }
+            }
+
+            DebugLog("Extract feather data into arrays");
             SetProgress(0.3f);
             for (int i = 0; i < cardsVertexCount; i++)
             {
-                if (i % 1000 == 0) SetProgress(0.4f);
-
                 oldVertexes.Add(new Vector3(data0[i].x, data0[i].y, data0[i].z)); // position
                 oldTangents.Add(data3[i]); // tangents
-
-                if (oldUv0.Count != 0) oldUv0.Add(new Vector2(data4[i].w, data5[i].w)); // cardAtlasUV
-                if (oldUv1.Count != 0) oldUv1.Add(new Vector2(data1[i].z, data1[i].w)); // uv (per card)
-                if (oldUv2.Count != 0) oldUv2.Add(new Vector2(data0[i].w, data2[i].w)); // selfShadowDensity, flipbookFrame
-                if (oldUv3.Count != 0) oldUv3.Add(new Vector2(data1[i].x, data1[i].y)); // baseUV
-                if (oldUv4.Count != 0) oldUv4.Add(Vector2.zero);
-                if (oldUv5.Count != 0) oldUv5.Add(Vector2.zero);
-                if (oldUv6.Count != 0) oldUv6.Add(Vector2.zero);
-                if (oldUv7.Count != 0) oldUv7.Add(Vector2.zero);
+                if (!CopyMeshUVsExactly)
+                {
+                    if (PutBaseUVsInUV1)
+                    {
+                        if (oldUv[0].Count != 0) oldUv[0].Add(new Vector2(data4[i].w, data5[i].w)); // cardAtlasUV
+                        if (oldUv[1].Count != 0) oldUv[1].Add(new Vector2(data1[i].z, data1[i].w)); // uv (per card)
+                    }
+                    else
+                    {
+                        if (oldUv[0].Count != 0) oldUv[1].Add(new Vector2(data4[i].w, data5[i].w)); // cardAtlasUV
+                        if (oldUv[1].Count != 0) oldUv[0].Add(new Vector2(data1[i].z, data1[i].w)); // uv (per card)
+                    }
+                    if (oldUv[2].Count != 0) oldUv[2].Add(new Vector2(data0[i].w, data2[i].w)); // selfShadowDensity, flipbookFrame
+                    if (oldUv[3].Count != 0) oldUv[3].Add(new Vector2(data1[i].x, data1[i].y)); // baseUV
+                    if (oldUv[4].Count != 0) oldUv[4].Add(Vector2.zero);
+                    if (oldUv[5].Count != 0) oldUv[5].Add(Vector2.zero);
+                    if (oldUv[6].Count != 0) oldUv[6].Add(Vector2.zero);
+                    if (oldUv[7].Count != 0) oldUv[7].Add(Vector2.zero);
+                }
 
                 oldNormal.Add(new Vector3(data2[i].x, data2[i].y, data2[i].z)); // relativePositionToOccludingUnitSphere
                 oldColor.Add(new Color32(0, 0, 255, 255)); // indicator that it's cards
+            }
+
+            DebugLog("Copy painted weights to feahers");
+            for (int i = 0; i < cardsVertexCount; i++)
+            {
+                if (i % 1000 == 0) SetProgress(0.4f);
 
                 // each card is placed on the surface of a triangle, a triangle is made from 3 vertexes.
                 // each of thoes vertexes has an index, and a 'weight', that decides where the card is placed on that triangle.
@@ -919,6 +1064,24 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 int index0 = (int)data5[i].x;
                 int index1 = (int)data5[i].y;
                 int index2 = (int)data5[i].z;
+
+                if (CopyMeshUVsExactly)
+                {
+                    for (int j = 0; j < oldUv.Length; j++)
+                    {
+                        if (oldUv[j].Count != 0)
+                        {
+                            if (j == FirstFreeUVSlot)
+                            {
+                                oldUv[j].Add(new Vector2(data4[i].w, data5[i].w));
+                            }
+                            else
+                            {
+                                oldUv[j].Add(oldUv[j][index0] * bary0 + oldUv[j][index1] * bary1 + oldUv[j][index2] * bary2);
+                            }
+                        }
+                    }
+                }
 
                 BoneWeight weight0 = oldWeights[index0];
                 BoneWeight weight1 = oldWeights[index1];
@@ -961,6 +1124,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
             }
 
             SetProgress(0.5f);
+            DebugLog("Copy blend shapes to feathers");
             // Blend shapes!
             for (int i = 0; i < cardsVertexCount; i++)
             {
@@ -981,6 +1145,7 @@ public class FeathersAndFurBakeMesh : EditorWindow
                 }
             }
 
+            DebugLog("Fill the triangles array with the new feather triangles");
             List<int> cardTriangles = new List<int>();
 
             int vertexIndex = vertexCount;
@@ -999,33 +1164,54 @@ public class FeathersAndFurBakeMesh : EditorWindow
             }
 
             SetProgress(0.7f);
-
-            //oldTriangles[subMeshCount + q] = cardTriangles;
-            oldTriangles[materialIndex].AddRange(cardTriangles);
+            
+            cardTrianglesAll.Add(cardTriangles);
+            if(SeparateCardMaterials)
+                oldTriangles[subMeshCount + q] = cardTriangles;
+            else
+                oldTriangles[materialIndex].AddRange(cardTriangles);
         }
 
+        DebugLog("Add all the new feather vertex data to the new mesh");
         newMesh.SetVertices(oldVertexes);
         newMesh.SetTangents(oldTangents);
-        if (oldUv0.Count != 0) newMesh.SetUVs(0, oldUv0);
-        if (oldUv1.Count != 0) newMesh.SetUVs(1, oldUv1);
-        if (oldUv2.Count != 0) newMesh.SetUVs(2, oldUv2);
-        if (oldUv3.Count != 0) newMesh.SetUVs(3, oldUv3);
-        if (oldUv4.Count != 0) newMesh.SetUVs(4, oldUv4);
-        if (oldUv5.Count != 0) newMesh.SetUVs(5, oldUv5);
-        if (oldUv6.Count != 0) newMesh.SetUVs(6, oldUv6);
-        if (oldUv7.Count != 0) newMesh.SetUVs(7, oldUv7);
+        if (oldUv[0].Count != 0) newMesh.SetUVs(0, oldUv[0]);
+        if (oldUv[1].Count != 0) newMesh.SetUVs(1, oldUv[1]);
+        if (oldUv[2].Count != 0) newMesh.SetUVs(2, oldUv[2]);
+        if (oldUv[3].Count != 0) newMesh.SetUVs(3, oldUv[3]);
+        if (oldUv[4].Count != 0) newMesh.SetUVs(4, oldUv[4]);
+        if (oldUv[5].Count != 0) newMesh.SetUVs(5, oldUv[5]);
+        if (oldUv[6].Count != 0) newMesh.SetUVs(6, oldUv[6]);
+        if (oldUv[7].Count != 0) newMesh.SetUVs(7, oldUv[7]);
         newMesh.SetNormals(oldNormal);
         newMesh.SetColors(oldColor);
-        newMesh.subMeshCount = subMeshCount; // + cardMaterials.Length
 
-        for (int i = 0; i < oldTriangles.Length; i++)
+        if (SeparateCardMaterials)
+            subMeshCount += foundMaterialsBaked.Count;
+
+        newMesh.subMeshCount = subMeshCount;
+
+        DebugLog("Add the feather triangles to the mesh");
+        if (JustCards)
         {
-            newMesh.SetTriangles(oldTriangles[i], i);
+            for (int i = 0; i < cardTrianglesAll.Count; i++)
+            {
+                newMesh.SetTriangles(cardTrianglesAll[i], 0);
+            }
+        }
+        else
+        {
+            for (int i = 0; i < oldTriangles.Length; i++)
+            {
+                newMesh.SetTriangles(oldTriangles[i], i);
+            }
         }
 
+        DebugLog("Add the bone weights and bind poses");
         newMesh.boneWeights = oldWeights.ToArray();
         newMesh.bindposes = mesh.bindposes;
 
+        DebugLog("Add blend shapes to the new mesh.");
         SetProgress(0.8f);
         newMesh.ClearBlendShapes();
         for (int i = 0; i < blendShapeCount; i++)
@@ -1033,12 +1219,20 @@ public class FeathersAndFurBakeMesh : EditorWindow
             newMesh.AddBlendShapeFrame(blendShapeNames[i], blendShapeWeights[i], deltaVertices[i].ToArray(), deltaNormals[i].ToArray(), deltaTangents[i].ToArray());
         }
 
+        DebugLog("Recalcualte bounds");
         newMesh.RecalculateBounds();
 
         SetProgress(0.9f);
 
+        DebugLog("Get asset path");
         string baked = GetAssetBakedPath(mesh);
+        DebugLog("asset path: " + baked);
+        DebugLog("Create Asset");
         AssetDatabase.CreateAsset(newMesh, baked);
+        DebugLog("Save Assets");
         AssetDatabase.SaveAssets();
+
+        DebugLog("Done");
+
     }
 }

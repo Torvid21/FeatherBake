@@ -2,6 +2,7 @@
 
 #include "FeathersAndFurCommonHelperBaked.hlsl"
 #include "FeathersAndFurLightingHelperBaked.hlsl"
+#include "FeathersAndFurForkHelperBaked.hlsl"
 
 //Structs ------------------------------------------------------------------------------------------
 
@@ -17,7 +18,7 @@ struct BaseVertexInput
     float2 uv3 : TEXCOORD3; // cardAtlasUV
     // Note(Torvid): color decides whether it's cards ot not
     float4 color : COLOR0;
-    
+
     UNITY_VERTEX_INPUT_INSTANCE_ID
 };
 
@@ -74,7 +75,7 @@ BasePixelInput BaseVertexShader(BaseVertexInput input)
         output.relativePositionToOccludingUnitSphere = input.normal;
         
         float2 clothingMask = GetClothingMask(output.baseUv);
-        if(clothingMask.x < 0.5)
+        if(clothingMask.x < 0.01)
             output.rasterPosition = 1.0f / 0.0f; // YEET
     }
     output.worldTangent.xyz = UnityObjectToWorldDir(input.tangent.xyz);
@@ -231,7 +232,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         [branch]
         if (_CardAlbedoBlendMode != 1) //if the base albedo is used
         {
-            baseAlbedo = _CoatAlbedoTexture.SampleLevel(sampler_CoatAlbedoTexture, TRANSFORM_TEX(input.baseUv, _CoatAlbedoTexture), 0.0).rgb;
+            baseAlbedo = _CoatAlbedoTexture.SampleLevel(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.baseUv, _CoatAlbedoTexture), 0.0).rgb;
         }
 
         float4 detailAlbedo = 0.0;
@@ -239,7 +240,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         if (_CardAlbedoBlendMode != 0) //if the detail texture is used
         {
             float2 cardAlbedoUv = _CardAlbedoTextureAtlasEnabled ? cardAtlasUv : input.uv;
-            detailAlbedo = _CardAlbedoTexture.Sample(sampler_CardAlbedoTexture, TRANSFORM_TEX(cardAlbedoUv, _CardAlbedoTexture));
+            detailAlbedo = _CardAlbedoTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(cardAlbedoUv, _CardAlbedoTexture));
         }
 
         //sample emission textures
@@ -248,7 +249,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         [branch]
         if (_CardEmissionBlendMode != 1)
         {
-            baseEmission = _CoatEmissionTexture.SampleLevel(sampler_CoatEmissionTexture, TRANSFORM_TEX(input.baseUv, _CoatEmissionTexture), 0.0).rgb;
+            baseEmission = _CoatEmissionTexture.SampleLevel(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.baseUv, _CoatEmissionTexture), 0.0).rgb;
         }
 
         float4 detailEmission = 0.0;
@@ -256,7 +257,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         if (_CardEmissionBlendMode != 0)
         {
             float2 cardEmissionUv = _CardEmissionTextureAtlasEnabled ? cardAtlasUv : input.uv;
-            detailEmission = _CardEmissionTexture.Sample(sampler_CardEmissionTexture, TRANSFORM_TEX(cardEmissionUv, _CardEmissionTexture));
+            detailEmission = _CardEmissionTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(cardEmissionUv, _CardEmissionTexture));
         }
 
         //sample material paramter textures
@@ -268,7 +269,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
             || _CardIridescentThicknessBlendMode != 1
             || _CardAmbientOcclusionBlendMode != 1) //if any of these blend modes is not a full override
         {
-            baseMaterialParameters = _CoatMaterialParametersTexture.SampleLevel(sampler_CoatMaterialParametersTexture, TRANSFORM_TEX(input.baseUv, _CoatMaterialParametersTexture), 0.0);
+            baseMaterialParameters = _CoatMaterialParametersTexture.SampleLevel(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.baseUv, _CoatMaterialParametersTexture), 0.0);
         }
 
         float4 detailMaterialParameters = 0.0;
@@ -279,12 +280,12 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
             || _CardAmbientOcclusionBlendMode != 0) //if the detail texture is used
         {
             float2 cardMaterialParametersUv = _CardMaterialParametersTextureAtlasEnabled ? cardAtlasUv : input.uv;
-            detailMaterialParameters = _CardMaterialParametersTexture.Sample(sampler_CardMaterialParametersTexture, TRANSFORM_TEX(cardMaterialParametersUv, _CardMaterialParametersTexture));
+            detailMaterialParameters = _CardMaterialParametersTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(cardMaterialParametersUv, _CardMaterialParametersTexture));
         }
 
         //sample additional material parameter textures
 
-        float4 additionalMaterialParameters = _CoatAdditionalMaterialParametersTexture.SampleLevel(sampler_CoatAdditionalMaterialParametersTexture, TRANSFORM_TEX(input.baseUv, _CoatAdditionalMaterialParametersTexture),0.0);
+        float4 additionalMaterialParameters = _CoatAdditionalMaterialParametersTexture.SampleLevel(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.baseUv, _CoatAdditionalMaterialParametersTexture),0.0);
         
         //sample normal and anisotropy maps
 
@@ -307,12 +308,21 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         detailAlbedo *= _CardAlbedoTint;
         float3 albedo = saturate(BlendCardColor(baseAlbedo, detailAlbedo, _CardAlbedoBlendMode));
         
+        albedo = ForkColorAdjust(albedo);
         //tint and blend emission
-
+        
+#ifdef BASE_LIGHTING_PASS
         baseEmission *= _CoatEmissionTint;
         detailEmission *= _CardEmissionTint;
         float3 emission = max(0.0, BlendCardColor(baseEmission, detailEmission, _CardEmissionBlendMode));
-
+        emission = ForkColorAdjust(emission);
+        
+        #ifdef _PURPZIE_GRYPHON_AUDIOLINK_ON
+            emission += PurpzieGryphonAudiolinkEmission(input.baseUv, albedo);
+        #endif
+#else
+        float3 emission = 0;
+#endif
         //remap and blend material parameters
 
         float2 materialBlendAlphas = float2(detailAlbedo.a, detailEmission.a);
@@ -390,28 +400,38 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
     {
         //get cutout parameters
         // Note(Torvid): Replicate cull behaviour here
-        if(isFrontFace && _UndercoatCullMode == 1)
+        if (isFrontFace && _UndercoatCullMode == 1)
             discard;
-        if(!isFrontFace && _UndercoatCullMode == 2)
+        if (!isFrontFace && _UndercoatCullMode == 2)
             discard;
         
         float4 colorAndAlpha = _UndercoatAlbedoTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.uv, _UndercoatAlbedoTexture));
         float2 clothingMask = GetClothingMask(input.uv);
 
-    #ifdef BASE_LIGHTING_PASS //only do the cutout on the base pass, otherwise we can just test if the depth is the same as the base pass
+#ifdef BASE_LIGHTING_PASS //only do the cutout on the base pass, otherwise we can just test if the depth is the same as the base pass
         if((_UndercoatCutoutEnabled && colorAndAlpha.a < _UndercoatCutoutThreshold) || (clothingMask.y < _ClothingMaskCutoutThreshold))
         {
             discard;
         }
-    #endif //BASE_LIGHTING_PASS
+#endif //BASE_LIGHTING_PASS
 
         //get albedo
 
-        float3 albedo = colorAndAlpha.rgb * _UndercoatAlbedoTint;
+        float3 albedo = colorAndAlpha.rgb;
+        albedo = ForkColorAdjust(albedo);
+        albedo *= _UndercoatAlbedoTint;
 
         //get emission
 
-        float3 emission = _UndercoatEmissionTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.uv, _UndercoatEmissionTexture)).rgb * _UndercoatEmissionTint;
+#ifdef BASE_LIGHTING_PASS
+        float3 emission = _UndercoatEmissionTexture.Sample(sampler_UndercoatEmissionTexture, TRANSFORM_TEX(input.uv, _UndercoatEmissionTexture)).rgb * _UndercoatEmissionTint;
+        emission = ForkColorAdjust(emission);
+#ifdef _PURPZIE_GRYPHON_AUDIOLINK_ON
+        emission += PurpzieGryphonAudiolinkEmission(input.uv, albedo);
+#endif
+#else
+        float3 emission = 0;
+#endif
 
         //get material parameters
 
@@ -432,7 +452,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         float ambientTransmissionOcclusion = saturate(lerp(_UndercoatAmbientTransmissionOcclusionMin, _UndercoatAmbientTransmissionOcclusionMax, additionalMaterialParameters.a));
 
         //get normal and anisotropy maps
-
+        
         float4 normalMap = _UndercoatNormalTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.uv, _UndercoatNormalTexture));
         float4 anisotropyMap = _UndercoatAnisotropyTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.uv, _UndercoatAnisotropyTexture));
 
@@ -457,9 +477,12 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
         float2 cardSize = GetCardShape(coatParameters.x) * cardSpacing;
         float coatDensity = coatParameters.w * clothingMask.x * cardSize.x * cardSize.y / (cardSpacing * cardSpacing);
 
+        //float2 selfShadowParams = HairGetSelfShadowTerms(0.0, coatDensity * selfShadowStrength * GetFadeFactor(input.worldPosition), 0.0);
         float2 selfShadowParams = HairGetSelfShadowTerms(0.0, coatDensity * selfShadowStrength * fadeFactor, 0.0);
 
+        //float3 selfShadowNormal = UnpackNormalWithScale(_UndercoatFurRootNormalTexture.Sample(sampler_UndercoatFurRootNormalTexture, TRANSFORM_TEX(input.uv, _UndercoatFurRootNormalTexture)), _UndercoatFurRootNormalStrength);
         float3 selfShadowNormal = UnpackNormalWithScale(_UndercoatFurRootNormalTexture.Sample(my_Trilinear_Aniso8_Clamp_sampler, TRANSFORM_TEX(input.uv, _UndercoatFurRootNormalTexture)), _UndercoatFurRootNormalStrength);
+        
         selfShadowNormal = (selfShadowNormal.x * input.worldTangent.xyz)
                          + (selfShadowNormal.y * worldBitangent)
                          + (selfShadowNormal.z * input.worldNormal);
@@ -483,7 +506,7 @@ float4 BasePixelShader(BasePixelInput input, bool isFrontFace : SV_IsFrontFace) 
                                                selfShadowNormal,
                                                ambientTransmissionOcclusion,
                                                _UndercoatFurRootNormalDiffuseInfluence);
-        
+    
         return float4(lighting, 1.0);
     }
 }

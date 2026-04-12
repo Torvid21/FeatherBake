@@ -2,6 +2,15 @@
 {
     Properties
     {
+        [Toggle] _LIGHT_VOLUMES ("Light Volumes", Int) = 0
+        [Toggle] _PURPZIE_GRYPHON_AUDIOLINK ("Gryphon Audiolink", Int) = 0
+        [Toggle] _COLOR_ADJUST ("Color Adjust", Int) = 0
+        _ColorAdjustHue ("Hue", Range(0, 1)) = 0
+        _ColorAdjustSaturation ("Saturation", Range(-1, 5)) = 0
+        _ColorAdjustValue ("Value", Range(-1, 2)) = 0
+        [NoScaleOffset] _PurpzieGryphonAudiolinkTexture ("Gryphon Audiolink Texture", 2D) = "black" {}
+        _PurpzieGryphonAudiolinkStrength ("Gryphon Audiolink Strength", Range(0, 1)) = 0.5
+
         //Fur Cards -----------------------------------------------------------------------
 
         //Coat
@@ -343,6 +352,7 @@
         [Toggle(_DETAIL_MULX2)] _DetailMultToggle ("_DetailMultToggle", Float) = 0
         _ShadowAlbedo ("Shadow Tint", Range(0,1)) = 0.0
         [ToggleUI] _LimitBrightness ("Limit Brightness", Float) = 0.0
+
     }
 
     CustomEditor "FeathersAndFurShaderBakedGUI"
@@ -367,6 +377,8 @@
             #pragma target 5.0
             #pragma multi_compile_fwdbase novertexlight nolightmap nodynlightmap nodirlightmap
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment __ _LIGHT_VOLUMES_ON
+            #pragma shader_feature_local_fragment __ _PURPZIE_GRYPHON_AUDIOLINK_ON
             #pragma multi_compile_fog
             #pragma multi_compile _DETAIL_MULX2
 
@@ -429,6 +441,8 @@
             #pragma target 5.0
             #pragma multi_compile_fwdadd_fullshadows
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment __ _LIGHT_VOLUMES_ON
+            #pragma shader_feature_local_fragment __ _PURPZIE_GRYPHON_AUDIOLINK_ON
             #pragma multi_compile_fog
             #pragma multi_compile _DETAIL_MULX2
         
@@ -486,6 +500,8 @@
             #pragma target 5.0
             #pragma multi_compile_shadowcaster
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment __ _LIGHT_VOLUMES_ON
+            #pragma shader_feature_local_fragment __ _PURPZIE_GRYPHON_AUDIOLINK_ON
             #pragma multi_compile _DETAIL_MULX2
 
             #define DEPTH_ONLY_PASS
@@ -522,6 +538,8 @@
             #pragma target 5.0
             #pragma multi_compile_fwdbase novertexlight nolightmap nodynlightmap nodirlightmap
             #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment __ _LIGHT_VOLUMES_ON
+            #pragma shader_feature_local_fragment __ _PURPZIE_GRYPHON_AUDIOLINK_ON
             #pragma multi_compile_fog
             #pragma multi_compile _DETAIL_MULX2
 
@@ -578,11 +596,11 @@
                 UNITY_TRANSFER_VERTEX_OUTPUT_STEREO(input[0], output);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input[0]);
 
-                [branch]
-                if (IsMainCameraPass() && IsMirrored() && !_CardRenderInMirrors)
-                {
-                    return; //don't draw cards in mirrors
-                }
+                //[branch]
+                //if (IsMainCameraPass() && IsMirrored() && !_CardRenderInMirrors)
+                //{
+                //    return; //don't draw cards in mirrors
+                //}
 
                 CardGenerationInfo cardInfo;
                 if (!GetCardGenerationInfo(input[0], cardInfo))
@@ -679,5 +697,4 @@
             ENDHLSL
         }
     }
-
 }
